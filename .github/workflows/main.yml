@@ -61,7 +61,20 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
-          keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
+          KEYTOOL_OUT=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android)
+          SHA1=$(echo "$KEYTOOL_OUT" | sed -n 's/.*SHA-1: *//p; s/.*SHA1: *//p' | head -n 1 | tr -d '[:space:]')
+          SHA256=$(echo "$KEYTOOL_OUT" | sed -n 's/.*SHA-256: *//p; s/.*SHA256: *//p' | head -n 1 | tr -d '[:space:]')
+          echo "SHA-1: $SHA1"
+          echo "SHA-256: $SHA256"
+          echo "::notice title=Add SHA-1 to Firebase Console::SHA-1: $SHA1 | SHA-256: $SHA256"
+          {
+            echo "### Firebase Signing Fingerprints"
+            echo ""
+            echo "Add these under **Firebase Console -> Project settings -> Your apps -> com.aistudio.novaai.kqzmpw -> Add fingerprint**:"
+            echo ""
+            echo "- **SHA-1:** $SHA1"
+            echo "- **SHA-256:** $SHA256"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Restore google-services.json
         env:
