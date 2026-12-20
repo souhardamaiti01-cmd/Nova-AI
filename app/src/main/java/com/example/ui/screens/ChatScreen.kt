@@ -94,6 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.R
 import com.example.auth.signOut
 import com.example.data.ChatMessage
@@ -101,6 +102,7 @@ import com.example.data.MessageRole
 import com.example.data.ModelMode
 import com.example.data.StreamState
 import com.example.data.UiState
+import com.example.firebase.getDebugAppCheckToken
 import com.example.ui.NovaViewModel
 import com.example.ui.components.AssistantMessageRow
 import com.example.ui.components.ChatDrawerContent
@@ -839,40 +841,89 @@ private fun ErrorBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var tokenCopied by remember { mutableStateOf(false) }
+    val showDebugTokenAction = BuildConfig.DEBUG &&
+        message.contains("app check", ignoreCase = true)
+
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.errorContainer,
         modifier = modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Icon(
-                imageVector = Icons.Rounded.ErrorOutline,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = onRetry) {
-                Text(
-                    text = stringResource(R.string.retry),
-                    color = MaterialTheme.colorScheme.onErrorContainer
+            Row(verticalAlignment = Alignment.Top) {
+                Icon(
+                    imageVector = Icons.Rounded.ErrorOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(20.dp)
                 )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    if (showDebugTokenAction) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (tokenCopied) {
+                                "Debug token copied! Paste it in Firebase Console → App Check → Manage debug tokens, then tap Retry."
+                            } else {
+                                "On a debug APK, register this phone's App Check debug token in Firebase Console once."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                }
             }
-            TextButton(onClick = onDismiss) {
-                Text(
-                    text = stringResource(R.string.dismiss),
-                    color = MaterialTheme.colorScheme.onErrorContainer
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showDebugTokenAction) {
+                    TextButton(
+                        onClick = {
+                            val token = getDebugAppCheckToken(context)
+                            if (!token.isNullOrBlank()) {
+                                clipboard.setText(AnnotatedString(token))
+                                tokenCopied = true
+                            }
+                        },
+                        modifier = Modifier.testTag("copy_debug_token_button")
+                    ) {
+                        Text(
+                            text = if (tokenCopied) "Copied!" else "Copy Token",
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+                TextButton(onClick = onRetry) {
+                    Text(
+                        text = stringResource(R.string.retry),
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(
+                        text = stringResource(R.string.dismiss),
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                }
             }
         }
     }
 }
+
