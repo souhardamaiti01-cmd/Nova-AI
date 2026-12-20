@@ -1,4 +1,4 @@
-name: Build Nova AI APK
+name: Build Nova AI Release APK
 
 on:
   push:
@@ -37,40 +37,47 @@ jobs:
             echo "Warning: sdkmanager not found under $SDK_ROOT/cmdline-tools"
           fi
 
-      - name: Restore or create debug keystore
+      - name: Set up release keystore
         env:
-          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -f debug.keystore ]; then
-            echo "Using existing debug.keystore"
-          elif [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "Restoring debug.keystore from GitHub secret DEBUG_KEYSTORE_BASE64"
-            echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > debug.keystore
-          elif [ -f debug.keystore.base64 ]; then
-            echo "Restoring debug.keystore from debug.keystore.base64"
-            base64 -d debug.keystore.base64 > debug.keystore
+          KEYSTORE_FILE="$PWD/my-upload-key.jks"
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_STORE_PASSWORD" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            echo "Restoring permanent release keystore from GitHub secrets"
+            echo "$RELEASE_KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > "$KEYSTORE_FILE"
+            STORE_PASS="$RELEASE_STORE_PASSWORD"
+            KEY_PASS="$RELEASE_KEY_PASSWORD"
           else
-            echo "::warning::debug.keystore.base64 was not found in GitHub. Generating a CI debug keystore so the APK can build. Add the SHA-1 below to Firebase Console so Google Sign-In works in this APK."
+            echo "::warning::RELEASE_KEYSTORE_BASE64 secrets not set. Generating a CI release keystore with alias 'upload' so this Release APK can build without debug tokens. Add the SHA-1 below once in Firebase Console for Google Sign-In."
+            STORE_PASS="novaai-release-pass"
+            KEY_PASS="novaai-release-pass"
             keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
+              -keystore "$KEYSTORE_FILE" \
+              -storepass "$STORE_PASS" \
+              -alias upload \
+              -keypass "$KEY_PASS" \
               -keyalg RSA \
               -keysize 2048 \
               -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+              -dname "CN=Nova AI,O=Nova AI,C=US"
           fi
-          KEYTOOL_OUT=$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android)
+
+          echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "STORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+
+          KEYTOOL_OUT=$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias upload -storepass "$STORE_PASS" -keypass "$KEY_PASS")
           SHA1=$(echo "$KEYTOOL_OUT" | sed -n 's/.*SHA-1: *//p; s/.*SHA1: *//p' | head -n 1 | tr -d '[:space:]')
           SHA256=$(echo "$KEYTOOL_OUT" | sed -n 's/.*SHA-256: *//p; s/.*SHA256: *//p' | head -n 1 | tr -d '[:space:]')
           echo "SHA-1: $SHA1"
           echo "SHA-256: $SHA256"
-          echo "::notice title=Add SHA-1 to Firebase Console::SHA-1: $SHA1 | SHA-256: $SHA256"
+          echo "::notice title=Add Release SHA-1 once to Firebase Console::SHA-1: $SHA1 | SHA-256: $SHA256"
           {
-            echo "### Firebase Signing Fingerprints"
+            echo "### Release APK Signing Fingerprints"
             echo ""
-            echo "Add these under **Firebase Console -> Project settings -> Your apps -> com.aistudio.novaai.kqzmpw -> Add fingerprint**:"
+            echo "Add these **once** under **Firebase Console -> Project settings -> Your apps -> com.aistudio.novaai.kqzmpw -> Add fingerprint** (no per-phone App Check debug tokens needed!):"
             echo ""
             echo "- **SHA-1:** $SHA1"
             echo "- **SHA-256:** $SHA256"
@@ -86,26 +93,26 @@ jobs:
             echo "Restoring app/google-services.json from GitHub secret GOOGLE_SERVICES_JSON"
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           else
-            echo "::error::app/google-services.json is missing (AI Studio does not push it to GitHub). Add it as a GitHub Actions Secret named GOOGLE_SERVICES_JSON, or export the APK directly from AI Studio Settings."
+            echo "::error::app/google-services.json is missing. Add it as a GitHub Actions Secret named GOOGLE_SERVICES_JSON."
             exit 1
           fi
 
-      - name: Build Debug APK
+      - name: Build Release APK
         run: |
           if [ -f ./gradlew ]; then
             chmod +x ./gradlew
-            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+            ./gradlew :app:assembleRelease --no-daemon --stacktrace
           else
             echo "gradlew not found in repo — using Gradle 9.3.1 directly"
             curl -fsSL -o /tmp/gradle-9.3.1-bin.zip https://services.gradle.org/distributions/gradle-9.3.1-bin.zip
             unzip -q /tmp/gradle-9.3.1-bin.zip -d /tmp
-            /tmp/gradle-9.3.1/bin/gradle :app:assembleDebug --no-daemon --stacktrace
+            /tmp/gradle-9.3.1/bin/gradle :app:assembleRelease --no-daemon --stacktrace
           fi
 
-      - name: Upload Debug APK
+      - name: Upload Release APK
         uses: actions/upload-artifact@v6
         with:
-          name: NovaAI-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: NovaAI-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
